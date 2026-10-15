@@ -33,7 +33,7 @@ function formatDateForAPI(date) {
   return date.toISOString().split('T')[0]
 }
 
-const ATTENDANCE_URL = import.meta.env.VITE_ATTENDANCE_URL ?? 'https://hr.talenta.co/attendance/save-request'
+const ATTENDANCE_API_URL = 'https://api.mekari.com/internal/talenta-time-off/v1/companies'
 
 const inputClass =
   'w-full px-3 py-2 bg-slate-700 border border-slate-600 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500'
@@ -51,9 +51,9 @@ function App() {
   const [checkInTime, setCheckInTime] = useState('08:30')
   const [checkOutTime, setCheckOutTime] = useState('17:30')
   const [shiftId, setShiftId] = useState('18698')
-  const [employeeId, setEmployeeId] = useState('')
-  const [reason, setReason] = useState('wfa')
-  const [csrfToken, setCsrfToken] = useState('')
+  const [companyId, setCompanyId] = useState('1982')
+  const [userId, setUserId] = useState('513648')
+  const [reason, setReason] = useState('WFA')
   const [generatedScript, setGeneratedScript] = useState('')
 
   const handleLogin = (event) => {
@@ -84,6 +84,11 @@ function App() {
       return
     }
 
+    if (![companyId, userId, shiftId].every((id) => /^\d+$/.test(id))) {
+      alert('Company ID, User ID, dan Shift ID harus berupa angka')
+      return
+    }
+
     const weekdays = getWeekdaysBetweenDates(startDate, endDate)
 
     if (weekdays.length === 0) {
@@ -92,9 +97,15 @@ function App() {
     }
 
     const script = `// Script untuk bulk absensi - Jalankan di Console browser (F12)
-// Pastikan Anda sudah login ke sistem HR dan berada di halaman yang benar
+// Jalankan di Console browser pada https://hr.talenta.co/ setelah login.
 
 async function bulkAbsen() {
+  const token = prompt('Masukkan token Talenta (tanpa awalan "Bearer "):');
+  if (!token) {
+    console.log('Dibatalkan: Bearer token tidak diisi.');
+    return;
+  }
+
   const dates = ${JSON.stringify(
     weekdays.map((date) => ({
       display: formatDateForDisplay(date),
@@ -107,39 +118,31 @@ async function bulkAbsen() {
   for (const dateObj of dates) {
     console.log('Processing:', dateObj.display);
 
-    const formData = new URLSearchParams({
-      '_csrf': '${csrfToken}',
-      'ChangeShiftRequest[effective_date]_submit': '',
-      'typeRequest': '2',
-      'datepicker_request': dateObj.display,
-      'datepicker_request_submit': dateObj.api,
-      'CheckInRequest[shift_id]': '${shiftId}',
-      'useCheckIn': 'on',
-      'checkin': '${checkInTime}',
-      'checkinDate': dateObj.api,
-      'useCheckOut': 'on',
-      'checkout': '${checkOutTime}',
-      'checkoutDate': dateObj.api,
-      'ChangeShiftRequest[reason]': '${reason}',
-      'currentIdEmployee': '${employeeId}',
-      'folder': 'dummy',
-      'fileName': 'no-image.jpg'
-    });
+    const formData = new FormData();
+    formData.append('attendance_date', dateObj.api);
+    formData.append('reason', ${JSON.stringify(reason)});
+    formData.append('shift_id', ${JSON.stringify(shiftId)});
+    formData.append('checkin', ${JSON.stringify(checkInTime)});
+    formData.append('checkin_timezone', 'Asia/Jakarta');
+    formData.append('checkout', ${JSON.stringify(checkOutTime)});
+    formData.append('checkout_timezone', 'Asia/Jakarta');
 
     try {
-      const response = await fetch('${ATTENDANCE_URL}', {
+      const response = await fetch(${JSON.stringify(`${ATTENDANCE_API_URL}/${companyId}/users/${userId}/attendance-requests`)}, {
         method: 'POST',
         headers: {
-          'accept': 'application/json, text/javascript, */*; q=0.01',
-          'accept-language': 'en-GB,en;q=0.9,id-ID;q=0.8,id;q=0.7,en-US;q=0.6',
-          'content-type': 'application/x-www-form-urlencoded; charset=UTF-8',
-          'x-csrf-token': '${csrfToken}',
-          'x-requested-with': 'XMLHttpRequest'
+          'authorization': 'Bearer ' + token
         },
-        body: formData.toString()
+        body: formData
       });
 
-      const result = await response.json();
+      const responseText = await response.text();
+      let result;
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        result = responseText;
+      }
       const success = response.ok;
 
       results.push({
@@ -312,11 +315,20 @@ bulkAbsen();`
               />
             </div>
             <div>
-              <label className="block text-sm text-slate-300 mb-1">Employee ID</label>
+              <label className="block text-sm text-slate-300 mb-1">Company ID</label>
               <input
                 type="text"
-                value={employeeId}
-                onChange={(event) => setEmployeeId(event.target.value)}
+                value={companyId}
+                onChange={(event) => setCompanyId(event.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-sm text-slate-300 mb-1">User ID</label>
+              <input
+                type="text"
+                value={userId}
+                onChange={(event) => setUserId(event.target.value)}
                 className={inputClass}
               />
             </div>
@@ -329,17 +341,6 @@ bulkAbsen();`
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               placeholder="wfa, sakit, dll"
-              className={inputClass}
-            />
-          </div>
-
-          <div className="mb-4">
-            <label className="block text-sm text-slate-300 mb-1">CSRF Token</label>
-            <input
-              type="text"
-              value={csrfToken}
-              onChange={(event) => setCsrfToken(event.target.value)}
-              placeholder="Masukkan CSRF token dari browser"
               className={inputClass}
             />
           </div>
@@ -402,17 +403,14 @@ bulkAbsen();`
         <div className="bg-amber-950/60 border border-amber-700/50 rounded-xl p-5 mb-4">
           <h4 className="font-semibold mb-3">⚠️ Cara Penggunaan</h4>
           <ol className="text-sm text-slate-300 space-y-1.5 list-decimal list-inside">
-            <li>Login ke sistem HR, lalu buka halaman absensi</li>
-            <li>Matikan koneksi internet</li>
-            <li>Lakukan satu kali absensi manual — request akan gagal karena offline, tapi data form tetap bisa dibaca</li>
-            <li>Buka Developer Tools (F12) → Network tab, cari request &quot;save-request&quot;</li>
-            <li>Copy <strong>Employee ID</strong> dan <strong>CSRF Token</strong> dari request tersebut, paste ke field di atas</li>
-            <li>Isi rentang tanggal, waktu, dan Shift ID, lalu klik <strong>Generate Console Script</strong></li>
-            <li>Copy script yang dihasilkan</li>
-            <li>Nyalakan kembali koneksi internet, lalu buka Console browser (F12) dan paste script-nya</li>
+            <li>Login ke <strong>https://hr.talenta.co/</strong> di browser</li>
+            <li>Isi rentang tanggal, waktu, Shift ID, Company ID, User ID, dan alasan</li>
+            <li>Klik <strong>Generate Console Script</strong>, lalu copy script</li>
+            <li>Buka Console browser (F12) pada tab Talenta yang sudah login dan jalankan script</li>
+            <li>Masukkan Bearer token Talenta saat diminta</li>
           </ol>
           <p className="text-sm text-slate-300 mt-3">
-            <strong>Note:</strong> Pastikan session login masih aktif saat menjalankan script di Console.
+            <strong>Note:</strong> Token hanya diminta saat script dijalankan dan tidak disimpan oleh aplikasi. Browser mungkin menolak request jika API tidak mengizinkan CORS dari halaman Talenta.
           </p>
         </div>
 
