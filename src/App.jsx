@@ -122,9 +122,9 @@ async function bulkAbsen() {
     formData.append('attendance_date', dateObj.api);
     formData.append('reason', ${JSON.stringify(reason)});
     formData.append('shift_id', ${JSON.stringify(shiftId)});
-    formData.append('checkin', ${JSON.stringify(checkInTime)});
+    formData.append('checkin', dateObj.api + 'T' + ${JSON.stringify(checkInTime)} + ':00');
     formData.append('checkin_timezone', 'Asia/Jakarta');
-    formData.append('checkout', ${JSON.stringify(checkOutTime)});
+    formData.append('checkout', dateObj.api + 'T' + ${JSON.stringify(checkOutTime)} + ':00');
     formData.append('checkout_timezone', 'Asia/Jakarta');
 
     try {
